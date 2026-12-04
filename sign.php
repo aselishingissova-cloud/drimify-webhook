@@ -1,6 +1,6 @@
 <?php
 
-// Подпись Drimify: HMAC-SHA256 над строкой "<timestamp>.<body>"
+// Drimify signature: HMAC-SHA256 over the string "<timestamp>.<body>"
 function sign(string $secret, int $timestamp, string $body): string
 {
     $message = $timestamp . '.' . $body;
