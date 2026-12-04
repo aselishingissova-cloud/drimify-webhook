@@ -130,6 +130,10 @@ function deliver(string $url, string $secret, string $body): array
     for ($n = 1; $n <= MAX_ATTEMPTS; $n++) {
         $r = post_signed($url, $secret, $body);
         [$action, $reason] = decide($r, $n);
+        if ($action === 'retry' && $n === MAX_ATTEMPTS) {
+            $action = 'give_up';
+            $reason = 'gave up after ' . MAX_ATTEMPTS . " attempts; last: $reason";
+        }
         $attempts[] = ['attempt' => $n] + $r + ['action' => $action, 'reason' => $reason];
 
         $code = $r['status'] ?? '---';
@@ -148,7 +152,5 @@ function deliver(string $url, string $secret, string $body): array
         }
     }
 
-    return ['status' => 'failed',
-            'reason' => 'gave up after ' . MAX_ATTEMPTS . " attempts; last: $reason",
-            'attempts' => $attempts];
+    return ['status' => 'failed', 'reason' => $reason, 'attempts' => $attempts];
 }
