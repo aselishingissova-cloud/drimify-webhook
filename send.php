@@ -7,6 +7,7 @@
 require __DIR__ . '/config.php';
 require __DIR__ . '/sign.php';
 require __DIR__ . '/deliver.php';
+require __DIR__ . '/db.php';
 
 $config = load_config(__DIR__ . '/.env');
 
@@ -25,7 +26,10 @@ $body  = json_encode($event, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | J
 echo "Event:  {$event['event_id']}\n";
 echo "URL:    $url\n";
 
-$result = deliver($url, $config['DRIMIFY_SECRET'], $body);
+// Save the event first (status pending), then deliver and log every attempt.
+$db = open_db();
+save_event($db, $event, $url, $body);
+$result = deliver($db, $event['event_id'], $url, $config['DRIMIFY_SECRET'], $body);
 
 echo "Final:  {$result['status']} - {$result['reason']}\n";
 exit($result['status'] === 'delivered' ? 0 : 1);

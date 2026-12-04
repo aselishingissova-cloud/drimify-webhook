@@ -30,6 +30,7 @@ function post_signed(string $url, string $secret, string $body): array
     $timestamp = time();
     $signature = sign($secret, $timestamp, $body);
     $headers   = [];
+    $sentAt    = gmdate('Y-m-d\TH:i:s\Z', $timestamp);
 
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -63,7 +64,7 @@ function post_signed(string $url, string $secret, string $body): array
 
     if ($response === false) {
         return ['status' => null, 'error' => curl_error($ch), 'reply' => '',
-                'seconds' => $seconds, 'retry_after' => null];
+                'seconds' => $seconds, 'retry_after' => null, 'sent_at' => $sentAt];
     }
 
     // Retry-After comes from outside: accept only a plain number of seconds.
@@ -74,6 +75,7 @@ function post_signed(string $url, string $secret, string $body): array
         'reply'       => substr($response, 0, 500),   // untrusted input: keep it short
         'seconds'     => $seconds,
         'retry_after' => ctype_digit($retryAfter) ? (int) $retryAfter : null,
+        'sent_at'     => $sentAt,
     ];
 }
 
@@ -122,7 +124,8 @@ function wait_seconds(array $r, int $attempt): float
 }
 
 // Delivers one event. The body (and so the event_id) stays the same on every attempt.
-function deliver(string $url, string $secret, string $body): array
+// Every attempt and the final status go to the delivery log.
+function deliver(PDO $db, string $eventId, string $url, string $secret, string $body): array
 {
     $attempts = [];
     $reason   = '';
@@ -134,15 +137,19 @@ function deliver(string $url, string $secret, string $body): array
             $action = 'give_up';
             $reason = 'gave up after ' . MAX_ATTEMPTS . " attempts; last: $reason";
         }
-        $attempts[] = ['attempt' => $n] + $r + ['action' => $action, 'reason' => $reason];
+        $attempt = ['attempt' => $n] + $r + ['action' => $action, 'reason' => $reason];
+        $attempts[] = $attempt;
+        log_attempt($db, $eventId, $attempt);
 
         $code = $r['status'] ?? '---';
         echo "  Attempt $n: $code in {$r['seconds']}s -> $action ($reason)\n";
 
         if ($action === 'delivered') {
+            finish_event($db, $eventId, 'delivered', $n, null);
             return ['status' => 'delivered', 'reason' => $reason, 'attempts' => $attempts];
         }
         if ($action === 'give_up') {
+            finish_event($db, $eventId, 'failed', $n, $reason);
             return ['status' => 'failed', 'reason' => $reason, 'attempts' => $attempts];
         }
         if ($n < MAX_ATTEMPTS) {
@@ -152,5 +159,6 @@ function deliver(string $url, string $secret, string $body): array
         }
     }
 
+    finish_event($db, $eventId, 'failed', MAX_ATTEMPTS, $reason);
     return ['status' => 'failed', 'reason' => $reason, 'attempts' => $attempts];
 }
